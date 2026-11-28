@@ -1,11 +1,22 @@
 # Lupine SDK
 
-**Lupine** is a full-featured Python SDK and CLI for programmatic USB control of **Sony Alpha cameras** (built and verified live on **Sony Alpha 7 III / `ILCE-7M3 v4.01`**) over Windows' native **WPD/MTP** stack (`PortableDeviceApi.dll`) and Linux/macOS **libusb/pyusb** (ISO 15740 PTP).
+**Lupine** is a cross-platform Python SDK and CLI for programmatic USB control of **Sony Alpha cameras** (built and verified live on **Sony Alpha 7 III / `ILCE-7M3 v4.01`** on both Windows and Linux/WSL2).
 
-- **Cross-platform native USB:** Uses Windows' built-in `wpdmtp.inf` driver (no Zadig / WinUSB swap) on Windows, and direct `libusb-1.0` (`pyusb`) USB Still Image Class (PTP) on Linux (including WSL2 via `usbipd-win`) and macOS.
-- **Full Sony SDIO protocol:** Implements Sony's 3-phase `0x9201` handshake, `0x9202` capability info, `0x9209` bulk property decoding (all 60 properties), `0x9205` direct property writes, `0x9207` control & relative dial stepping (`ISO`, `Shutter`, `Aperture`, `EV`, `Flash Comp`), and direct `0x1008`/`0x1009` object transfers.
+- **Cross-platform native USB:** Automatically uses Windows' built-in **WPD/MTP** stack (`PortableDeviceApi.dll` / `wpdmtp.inf`, zero driver swap) on Windows, and direct **`libusb-1.0` (`pyusb`)** ISO 15740 USB Still Image Class (PTP) on Linux (including WSL2 via `usbipd-win`) and macOS.
+- **Full Sony SDIO protocol:** Implements Sony's 3-phase `0x9201` handshake, `0x9202` capability info, `0x9209` bulk property decoding (all 60 properties), `0x9205` direct property writes, `0x9207` control & relative dial stepping (`ISO`, `Shutter`, `Aperture`, `EV`, `Flash Comp`), and direct `0x1008`/`0x1009` object transfers (JPEG, RAW `.arw`, and dual RAW+JPEG).
 - **Native Async Push Events + Polling:** Listens to Windows `IPortableDevice::Advise` or USB Interrupt-IN PTP vendor events (`0xC201`, `0xC202`, `0xC203`, device disconnect) with automatic property-diff fallback and deduplication.
 - **LiveView MJPEG Server, Automation, Backup/Restore, and Sony MakerNote EXIF Inspector.**
+
+---
+
+## Supported Platforms & Transports
+
+| Platform | Default Transport | Underlying Driver / Library | Async Push Events |
+| :--- | :--- | :--- | :--- |
+| **Windows** | `WPDPTPTransport` | Native `PortableDeviceApi.dll` (`wpdmtp.inf`, no Zadig) | `IPortableDevice::Advise` |
+| **Linux / WSL2** | `USBPTPTransport` | `pyusb` + `libusb-1.0` (ISO 15740 PTP) | USB Interrupt-IN (`0x83`) |
+| **macOS** | `USBPTPTransport` | `pyusb` + `libusb-1.0` (ISO 15740 PTP) | USB Interrupt-IN |
+| **Offline / CI** | `MockPTPTransport` | In-memory Sony A7 III protocol simulator | Simulated push + poll |
 
 ---
 
@@ -22,21 +33,38 @@ On your Sony A7 III:
 
 ### Windows
 ```powershell
+python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
-After installation, `lupine` is available directly on the venv PATH (`.\.venv\Scripts\lupine.exe`).
+After installation, `lupine` is available on the venv PATH (`.\.venv\Scripts\lupine.exe`).
 
 ### Linux / WSL2
-Install `libusb-1.0` and add a `udev` rule so non-root users can access Sony USB cameras:
+Install `libusb-1.0` and add a `udev` rule so non-root users can open Sony USB cameras:
 ```bash
 sudo apt install libusb-1.0-0
 echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="054c", MODE="0666"' | sudo tee /etc/udev/rules.d/99-lupine-sony.rules
 sudo udevadm control --reload-rules && sudo udevadm trigger
+
+python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 ```
 
-*(Under WSL2, force-bind the camera in Administrator PowerShell so Windows' `wpdmtp` driver does not hold a handle: `usbipd bind --force --busid <BUSID>`, power-cycle the camera, then `usbipd attach --wsl --auto-attach --busid <BUSID>`. Run `usbipd unbind --busid <BUSID>` later to restore native Windows WPD access.)*
+> **WSL2 (`usbipd-win`) tip:** Force-bind the camera in **Administrator PowerShell** so Windows' `wpdmtp` driver does not hold a PTP session before WSL attaches it:
+> ```powershell
+> usbipd bind --force --busid <BUSID>
+> # Power-cycle the camera (Off -> On), then attach:
+> usbipd attach --wsl --auto-attach --busid <BUSID>
+> ```
+> Run `usbipd unbind --busid <BUSID>` later to restore native Windows WPD access.
+
+### macOS
+```bash
+brew install libusb
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+```
+*(If macOS's built-in `ptpcamerad` daemon holds the camera, close Photos/Image Capture or run `killall ptpcamerad` before connecting.)*
 
 ---
 
@@ -66,7 +94,7 @@ with LupineCamera() as cam:
         print(f.format, len(f.data), f.path)
 ```
 
-### 2. Async WPD Push Events & Hybrid Event Monitor
+### 2. Async Push Events (WPD / USB Interrupt-IN) & Hybrid Event Monitor
 ```python
 import time
 from lupine import LupineCamera
@@ -126,7 +154,7 @@ with LupineCamera.from_mock("tests/fixtures/a7iii_sample_backup.json") as cam:
 
 ## CLI Reference
 
-```powershell
+```bash
 lupine detect
 lupine status [--json]
 lupine props [--writable] [--json]
@@ -146,4 +174,26 @@ lupine backup backups/baseline.json
 lupine diff backups/baseline.json
 lupine restore backups/baseline.json [--dry-run] [--include-stepped]
 lupine exif shot.jpg [--json]
+```
+
+---
+
+## Running Tests
+
+### Offline Unit Tests (no camera required)
+```bash
+pytest -v -m "not hardware"
+```
+
+### Live Hardware Integration Tests (Sony A7 III attached via USB)
+The live suite snapshots your camera settings beforehand and restores them automatically on completion.
+
+**Linux / macOS / WSL2:**
+```bash
+LUPINE_LIVE_TEST=1 pytest tests/test_hardware_live.py -v -s
+```
+
+**Windows PowerShell:**
+```powershell
+$env:LUPINE_LIVE_TEST="1"; .\.venv\Scripts\python.exe -m pytest tests/test_hardware_live.py -v -s
 ```
