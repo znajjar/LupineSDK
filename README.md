@@ -197,3 +197,11 @@ LUPINE_LIVE_TEST=1 pytest tests/test_hardware_live.py -v -s
 ```powershell
 $env:LUPINE_LIVE_TEST="1"; .\.venv\Scripts\python.exe -m pytest tests/test_hardware_live.py -v -s
 ```
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).
+
+*Sony and Alpha are trademarks of Sony Group Corporation. Lupine SDK is an independent project and is not affiliated with or endorsed by Sony.*

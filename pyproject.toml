@@ -7,7 +7,14 @@ name = "lupine"
 version = "0.1.0"
 description = "Programmatic USB control SDK for Sony Alpha cameras (ILCE-7M3 / A7 III) over Windows WPD and Linux/macOS libusb PTP"
 readme = "README.md"
+license = { file = "LICENSE" }
+authors = [
+    { name = "Zeyad Al-Najjar" },
+]
 requires-python = ">=3.10"
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+]
 dependencies = [
     "comtypes>=1.4.0; sys_platform == 'win32'",
     "pyusb>=1.2.1; sys_platform != 'win32'",
