@@ -1,0 +1,30 @@
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local captures, RAW files, LiveView frames & camera backups
+capture*.jpg
+liveview*.jpg
+*.arw
+*.ARW
+color_tests/
+backups/
+tl_out/
+fs_out/
+eb_out/
+wb_out/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

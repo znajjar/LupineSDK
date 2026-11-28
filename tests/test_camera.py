@@ -1,0 +1,146 @@
+"""Tests for LupineCamera lifecycle, setters, exposure stepping, capture, and controls."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from lupine import (
+    LupineCamera,
+    MockPTPTransport,
+    PTPError,
+    PropertyNotWritableError,
+    PropertySteppingError,
+    PropertyValidationError,
+)
+
+
+def test_handshake_uses_getdata_and_populates_status(cam: LupineCamera, mock_transport: MockPTPTransport):
+    assert cam.is_connected
+    assert mock_transport.handshake_phases == [1, 2, 3]
+    assert cam.protocol_version == 0x00C8
+    status = cam.get_status()
+    assert status["mode"] == "S (Shutter Priority)"
+    assert status["f_number"] == "f/4.0"
+
+    # Enforcing Sony invariant: 0x9201 via send_command (NODATA) must fail
+    with pytest.raises(PTPError):
+        mock_transport.send_command(0x9201, [1, 0, 0])
+
+
+def test_writable_color_and_config_setters(cam: LupineCamera):
+    cam.set_white_balance("kelvin")
+    cam.set_color_temperature(5200)
+    cam.set_wb_shift(ab="A0.5", gm="M1.5")
+    cam.set_dro("off")
+    cam.set_compression("raw+jpeg_fine")
+    cam.set_image_size("m")
+    cam.set_aspect_ratio("16:9")
+    cam.set_drive_mode("timer_2s")
+    cam.set_focus_area("spot_m")
+    cam.set_picture_effect("retro")
+
+    st = cam.get_status()
+    assert st["white_balance"] == "Color Temp / Filter"
+    assert st["color_temperature"] == "5200K"
+    assert st["wb_ab_shift"] == "A0.5"
+    assert st["wb_gm_shift"] == "M1.5"
+    assert st["dro_hdr"] == "Off"
+    assert st["compression"] == "RAW + JPEG Fine"
+    assert st["image_size"] == "M (10M)"
+    assert st["aspect_ratio"] == "16:9"
+    assert st["drive_mode"] == "Self-timer: 2s"
+    assert st["focus_area"] == "Flexible Spot: M"
+    assert st["picture_effect"] == "Retro Photo"
+
+
+def test_exposure_stepping_iso_shutter_aperture_ev(cam: LupineCamera, mock_transport: MockPTPTransport):
+    # In S mode (baseline), aperture is locked -> PropertyNotWritableError
+    with pytest.raises(PropertyNotWritableError):
+        cam.set_f_number(2.8)
+
+    # ISO & Shutter Speed are enabled in S mode and step via 0x9207
+    iso_prop = cam.set_iso(400)
+    assert iso_prop.formatted == "400"
+    shutter_prop = cam.set_shutter_speed("1/250")
+    assert shutter_prop.formatted == "1/250s"
+    ev_prop = cam.set_exposure_bias(-0.7)
+    assert ev_prop.formatted == "-0.7 EV"
+
+    # Switch dial to Manual (0x0001): aperture unlocks, EV locks
+    mock_transport.set_dial_mode(0x0001)
+    f_prop = cam.set_f_number(5.6)
+    assert f_prop.formatted == "f/5.6"
+    with pytest.raises(PropertyNotWritableError):
+        cam.set_exposure_bias(0.3)
+
+    # Relative step helpers
+    assert cam.step_aperture(1).formatted == "f/6.3"
+    assert cam.step_aperture(-1).formatted == "f/5.6"
+
+    # Overshoot / non-stop target raises PropertySteppingError unless allow_closest=True
+    with pytest.raises(PropertyValidationError):
+        cam.set_iso(415)  # not in allowed_values
+    with pytest.raises(PropertySteppingError):
+        cam.set_f_number(4.2)  # between 4.0 and 4.5
+    closest = cam.set_f_number(4.2, allow_closest=True)
+    assert closest.formatted in ("f/4.0", "f/4.5")
+
+
+def test_single_jpeg_and_dual_raw_jpeg_capture(cam: LupineCamera, tmp_path: Path):
+    # Single JPEG capture
+    out1 = tmp_path / "single.jpg"
+    res1 = cam.capture(output_path=out1, af_wait=0.01)
+    assert len(res1.files) == 1
+    assert res1.primary.format == "JPEG"
+    assert out1.exists() and out1.read_bytes().startswith(b"\xff\xd8")
+
+    # RAW + JPEG Fine capture drains both .arw and .jpg cleanly
+    cam.set_compression("raw+jpeg_fine")
+    out2 = tmp_path / "dual.jpg"
+    res2 = cam.capture(output_path=out2, af_wait=0.01)
+    assert len(res2.files) == 2
+    assert res2.raw is not None and res2.raw.path == tmp_path / "dual.arw"
+    assert res2.jpeg is not None and res2.jpeg.path == tmp_path / "dual.jpg"
+    assert (tmp_path / "dual.arw").read_bytes().startswith(b"II*\x00")
+    assert (tmp_path / "dual.jpg").read_bytes().startswith(b"\xff\xd8")
+
+
+def test_bulb_and_remote_controls(cam: LupineCamera, mock_transport: MockPTPTransport, tmp_path: Path):
+    res = cam.capture_bulb(duration_seconds=0.05, output_path=tmp_path / "bulb.jpg")
+    assert len(res.files) == 1
+    assert (tmp_path / "bulb.jpg").exists()
+
+    cam.focus_step(3)
+    cam.focus_step(-1)
+    assert mock_transport.focus_position_counter == 2
+
+    cam.toggle_movie_record(hold_seconds=0.01)
+    assert mock_transport._recording is True
+    cam.toggle_af_mf(hold_seconds=0.01)
+    cam.set_ae_lock(True)
+    cam.focus_magnifier(True)
+    cam.remote_key("up")
+
+    with pytest.raises(PropertyValidationError):
+        cam.focus_step(0)
+    with pytest.raises(PropertyValidationError):
+        cam.remote_key("diagonal")  # type: ignore[arg-type]
+
+
+def test_liveview_retries_on_transient_access_denied(cam: LupineCamera, mock_transport: MockPTPTransport):
+    orig_read = mock_transport.read_command
+    calls = {"n": 0}
+
+    def flaky_read(opcode, op_params=()):
+        if opcode == 0x1009 and op_params == [0xFFFFC002]:
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                return 0x200F, b"", []
+        return orig_read(opcode, op_params)
+
+    mock_transport.read_command = flaky_read  # type: ignore[method-assign]
+    frame = cam.get_liveview_frame(retries=4, retry_delay=0.01)
+    assert calls["n"] == 3
+    assert frame.jpeg.startswith(b"\xff\xd8")

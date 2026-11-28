@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lupine"
+version = "0.1.0"
+description = "Programmatic USB control SDK for Sony Alpha cameras (ILCE-7M3 / A7 III) over native Windows WPD/PTP"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "comtypes>=1.4.0",
+    "Pillow>=10.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+lupine = "lupine.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["lupine*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "hardware: live tests requiring a connected Sony camera",
+]
