@@ -12,7 +12,7 @@ from .protocol.opcodes import EC_SONY_PROPERTY_CHANGED
 from .protocol.properties import CameraProperty
 from .transport.base import CameraEvent, EventCallback
 
-EventMode = Literal["auto", "wpd", "poll", "hybrid"]
+EventMode = Literal["auto", "wpd", "usb", "push", "poll", "hybrid"]
 
 
 class EventBus:
@@ -89,7 +89,7 @@ class EventMonitor:
         return self._running
 
     def _should_use_wpd(self) -> bool:
-        return self.mode in ("auto", "wpd", "hybrid")
+        return self.mode in ("auto", "wpd", "usb", "push", "hybrid")
 
     def _should_use_poll(self) -> bool:
         return self.mode in ("poll", "hybrid")
@@ -114,7 +114,7 @@ class EventMonitor:
                         self._handle_wpd_event
                     )
                 except NotImplementedError:
-                    if self.mode == "wpd":
+                    if self.mode in ("wpd", "usb", "push"):
                         raise
 
             self._running = True
@@ -206,9 +206,9 @@ class EventMonitor:
     def _run_loop(self) -> None:
         import sys
 
-        is_mta = getattr(sys, "coinit_flags", None) == 0
+        needs_pump = sys.platform == "win32" and getattr(sys, "coinit_flags", None) != 0
         while not self._stop_event.is_set():
-            if self._wpd_token is not None and not is_mta:
+            if self._wpd_token is not None and needs_pump:
                 try:
                     self.camera.transport.pump_events(min(0.05, self.poll_interval))
                 except Exception:

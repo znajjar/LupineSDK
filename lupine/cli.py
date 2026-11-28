@@ -13,17 +13,17 @@ from typing import Sequence
 from .automation import exposure_bracket, focus_stack, timelapse, wb_shift_bracket
 from .camera import LupineCamera
 from .exif import inspect_image
-from .transport.wpd import list_wpd_devices
+from .transport import list_devices
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="lupine",
-        description="Lupine SDK — Programmatic USB control for Sony Alpha cameras (Windows WPD/PTP)",
+        description="Lupine SDK — Programmatic USB control for Sony Alpha cameras (WPD / libusb PTP)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("detect", help="List connected WPD devices")
+    sub.add_parser("detect", help="List connected PTP/WPD camera devices")
 
     p_status = sub.add_parser("status", help="Show current camera status")
     p_status.add_argument("--json", action="store_true", help="Output JSON")
@@ -69,8 +69,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_stream.add_argument("--port", type=int, default=8080, help="Bind port (default: 8080)")
     p_stream.add_argument("--fps", type=float, default=15.0, help="Target FPS (default: 15)")
 
-    p_watch = sub.add_parser("watch", help="Stream async WPD push & property-change events")
-    p_watch.add_argument("--mode", choices=["auto", "wpd", "poll", "hybrid"], default="hybrid")
+    p_watch = sub.add_parser("watch", help="Stream async push (WPD/USB) & property-change events")
+    p_watch.add_argument(
+        "--mode", choices=["auto", "wpd", "usb", "push", "poll", "hybrid"], default="hybrid"
+    )
     p_watch.add_argument("--interval", type=float, default=0.25, help="Poll interval seconds")
     p_watch.add_argument("--duration", type=float, default=None, help="Optional watch duration seconds")
 
@@ -134,9 +136,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     if args.command == "detect":
-        devices = list_wpd_devices()
+        devices = list_devices()
         if not devices:
-            print("No WPD devices found.")
+            print("No PTP/WPD camera devices found.")
             return 1
         for d in devices:
             print(f"{d.friendly_name} ({d.manufacturer}) -> {d.device_id}")

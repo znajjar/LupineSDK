@@ -67,6 +67,7 @@ from .protocol.properties import (
     PROP_EXPOSURE_PROGRAM,
     PROP_FLASH_COMP,
     PROP_FOCUS_AREA,
+    PROP_FOCUS_FOUND,
     PROP_FOCUS_MAGNIFIER,
     PROP_FOCUS_MAGNIFIER_CANCEL,
     PROP_FOCUS_MODE,
@@ -103,9 +104,9 @@ from .protocol.properties import (
     resolve_enum_alias,
     shutter_to_seconds,
 )
+from .transport import default_transport, find_sony_cameras
 from .transport.base import CameraEvent, EventCallback, PTPTransport
 from .transport.mock import MockPTPTransport
-from .transport.wpd import WPDPTPTransport, find_sony_cameras
 
 
 @dataclass
@@ -165,7 +166,7 @@ class LupineCamera:
         auto_reconnect: bool = False,
     ) -> None:
         self.transport: PTPTransport = (
-            transport if transport is not None else WPDPTPTransport(device_id=device_id)
+            transport if transport is not None else default_transport(device_id=device_id)
         )
         self.auto_reconnect = auto_reconnect
         self._connected = False
@@ -176,7 +177,7 @@ class LupineCamera:
 
     @classmethod
     def discover(cls) -> list[dict[str, str]]:
-        """Discover connected Sony cameras available via Windows WPD."""
+        """Discover connected Sony cameras available via the native OS transport."""
         return [
             {
                 "device_id": d.device_id,
@@ -968,6 +969,13 @@ class LupineCamera:
             else None
         )
 
+        focus_mode_val = (
+            before_props[PROP_FOCUS_MODE].value
+            if PROP_FOCUS_MODE in before_props
+            else None
+        )
+        uses_af = focus_mode_val not in (None, 0x0001)  # not pure MF
+
         # Always assert S1 before S2 so Focus Priority / DMF does not drop shutter presses
         self.control_device(PROP_SHUTTER_HALF_PRESS, 2)
         time.sleep(af_wait if autofocus else 0.1)
@@ -975,6 +983,21 @@ class LupineCamera:
         try:
             self.control_device(PROP_SHUTTER_FULL_PRESS, 2)
             time.sleep(0.25)
+            # In AF/DMF modes (especially in dim light or on fast libusb transports),
+            # Focus Priority may still be acquiring AF; keep S2 asserted briefly until
+            # focus locks or an object appears so the shutter press is not dropped.
+            if uses_af:
+                af_deadline = time.monotonic() + 1.5
+                while time.monotonic() < af_deadline:
+                    cur = self.get_all_properties()
+                    cur_obj = cur[PROP_OBJECT_IN_MEMORY].value if PROP_OBJECT_IN_MEMORY in cur else 0
+                    cur_ff = cur[PROP_FOCUS_FOUND].value if PROP_FOCUS_FOUND in cur else None
+                    if cur_obj != before_obj:
+                        break
+                    if cur_ff is not None and cur_ff != 1:
+                        time.sleep(0.15)
+                        break
+                    time.sleep(0.08)
             self.control_device(PROP_SHUTTER_FULL_PRESS, 1)
         finally:
             self.control_device(PROP_SHUTTER_HALF_PRESS, 1)

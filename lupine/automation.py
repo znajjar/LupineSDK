@@ -170,9 +170,18 @@ def wb_shift_bracket(
                 thumb = im.resize((1200, 800), Image.Resampling.LANCZOS)
                 draw = ImageDraw.Draw(thumb)
                 draw.rectangle([0, 0, 1200, 52], fill=(20, 20, 20))
-                try:
-                    font = ImageFont.truetype("arial.ttf", 24)
-                except Exception:
+                font = None
+                for font_name in (
+                    "arial.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                    "DejaVuSans.ttf",
+                ):
+                    try:
+                        font = ImageFont.truetype(font_name, 24)
+                        break
+                    except Exception:
+                        continue
+                if font is None:
                     font = ImageFont.load_default()
                 label = f"{idx}. {name} (AB={ab}, GM={gm}, DRO={dro}) | G/RB={g_ratio:.3f}"
                 draw.text((14, 12), label, fill=(255, 255, 255), font=font)

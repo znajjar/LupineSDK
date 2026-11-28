@@ -1,10 +1,10 @@
 # Lupine SDK
 
-**Lupine** is a full-featured Python SDK and CLI for programmatic USB control of **Sony Alpha cameras** (built and verified live on **Sony Alpha 7 III / `ILCE-7M3 v4.01`**) over Windows' native **WPD/MTP** stack (`PortableDeviceApi.dll`).
+**Lupine** is a full-featured Python SDK and CLI for programmatic USB control of **Sony Alpha cameras** (built and verified live on **Sony Alpha 7 III / `ILCE-7M3 v4.01`**) over Windows' native **WPD/MTP** stack (`PortableDeviceApi.dll`) and Linux/macOS **libusb/pyusb** (ISO 15740 PTP).
 
-- **Zero USB driver swap:** Uses Windows' built-in `wpdmtp.inf` driver (no Zadig / WinUSB replacement).
+- **Cross-platform native USB:** Uses Windows' built-in `wpdmtp.inf` driver (no Zadig / WinUSB swap) on Windows, and direct `libusb-1.0` (`pyusb`) USB Still Image Class (PTP) on Linux (including WSL2 via `usbipd-win`) and macOS.
 - **Full Sony SDIO protocol:** Implements Sony's 3-phase `0x9201` handshake, `0x9202` capability info, `0x9209` bulk property decoding (all 60 properties), `0x9205` direct property writes, `0x9207` control & relative dial stepping (`ISO`, `Shutter`, `Aperture`, `EV`, `Flash Comp`), and direct `0x1008`/`0x1009` object transfers.
-- **Native Async Push Events + Polling:** Listens to Windows `IPortableDevice::Advise` vendor events (`0xC201`, `0xC202`, `0xC203`, `WPD_EVENT_DEVICE_REMOVED`) with automatic property-diff fallback and deduplication.
+- **Native Async Push Events + Polling:** Listens to Windows `IPortableDevice::Advise` or USB Interrupt-IN PTP vendor events (`0xC201`, `0xC202`, `0xC203`, device disconnect) with automatic property-diff fallback and deduplication.
 - **LiveView MJPEG Server, Automation, Backup/Restore, and Sony MakerNote EXIF Inspector.**
 
 ---
@@ -20,11 +20,23 @@ On your Sony A7 III:
 
 ## Installation
 
+### Windows
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
 After installation, `lupine` is available directly on the venv PATH (`.\.venv\Scripts\lupine.exe`).
+
+### Linux / WSL2
+Install `libusb-1.0` and add a `udev` rule so non-root users can access Sony USB cameras:
+```bash
+sudo apt install libusb-1.0-0
+echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="054c", MODE="0666"' | sudo tee /etc/udev/rules.d/99-lupine-sony.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
+.venv/bin/pip install -e ".[dev]"
+```
+
+*(Under WSL2, force-bind the camera in Administrator PowerShell so Windows' `wpdmtp` driver does not hold a handle: `usbipd bind --force --busid <BUSID>`, power-cycle the camera, then `usbipd attach --wsl --auto-attach --busid <BUSID>`. Run `usbipd unbind --busid <BUSID>` later to restore native Windows WPD access.)*
 
 ---
 
