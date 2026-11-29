@@ -9,6 +9,20 @@
 
 ---
 
+## Documentation
+
+Full, precise documentation lives in [`docs/`](docs/README.md):
+
+| Guide | Topics |
+| :--- | :--- |
+| [Getting Started & Platform Setup](docs/getting-started.md) | Camera menu setup, Windows/Linux/WSL2/macOS installation, `udev` & `usbipd-win`, troubleshooting |
+| [Python API Reference](docs/api-reference.md) | `LupineCamera`, capture models, LiveView/MJPEG, `EventBus`/`EventMonitor`, automation, backup/restore, EXIF inspector, exceptions |
+| [CLI Reference](docs/cli-reference.md) | Every `lupine` subcommand, flag, default, output format, and exit code |
+| [Transports & Testing Guide](docs/transports-and-testing.md) | `PTPTransport`, `WPDPTPTransport`, `USBPTPTransport`, `MockPTPTransport`, custom backends, pytest suites |
+| [Sony SDIO / PTP Protocol Reference](docs/protocol-reference.md) | Handshake, opcodes, codecs, all 60 ILCE-7M3 properties, WB calibration, enum aliases, firmware limits |
+
+---
+
 ## Supported Platforms & Transports
 
 | Platform | Default Transport | Underlying Driver / Library | Async Push Events |
@@ -154,19 +168,25 @@ with LupineCamera.from_mock("tests/fixtures/a7iii_sample_backup.json") as cam:
 
 ## CLI Reference
 
+See [docs/cli-reference.md](docs/cli-reference.md) for full flag descriptions, defaults, and exit codes.
+
 ```bash
 lupine detect
 lupine status [--json]
 lupine props [--writable] [--json]
 lupine set --wb auto --ab A0.5 --gm M1.5 --dro off --quality raw+jpeg_fine
 lupine step --iso 1 --shutter -2
-lupine capture shot.jpg [--no-af] [--bulb 5.0]
+lupine capture shot.jpg [--no-af] [--bulb 5.0] [--timeout 12.0]
 lupine liveview preview.jpg
 lupine stream --host 127.0.0.1 --port 8080 --fps 15
-lupine watch --mode hybrid --interval 0.25
+lupine watch --mode hybrid --interval 0.25 [--duration 30]
 lupine focus 3
 lupine movie
-lupine timelapse --count 10 --interval 5 --out tl_out
+lupine afmf
+lupine aelock on
+lupine magnifier on
+lupine key right
+lupine timelapse --count 10 --interval 5 --out tl_out [--af]
 lupine focus-stack --count 5 --step-size 2 --out fs_out
 lupine exposure-bracket --evs -1 0 1 --out eb_out
 lupine wb-bracket --out wb_out
