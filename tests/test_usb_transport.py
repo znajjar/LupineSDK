@@ -346,3 +346,31 @@ def test_usb_transport_zlp_on_exact_max_packet_write(mock_transport: MockPTPTran
         assert b"" in fake_dev.out_packets
     finally:
         transport.close()
+
+
+def test_usb_transport_macos_error_hints_and_libusb_fallback(
+    monkeypatch: pytest.MonkeyPatch, mock_transport: MockPTPTransport
+):
+    from lupine.transport import usb as usb_mod
+
+    fake_dev = _FakeUSBDevice(mock_transport)
+    transport = USBPTPTransport(usb_device=fake_dev)
+
+    class _BusyErr(Exception):
+        errno = errno.EACCES
+
+    monkeypatch.setattr(usb_mod.sys, "platform", "darwin")
+    err_mac = transport._translate_usb_error(_BusyErr("Access denied"))
+    assert "ptpcamerad" in str(err_mac)
+
+    monkeypatch.setattr(usb_mod.sys, "platform", "linux")
+    err_linux = transport._translate_usb_error(_BusyErr("Access denied"))
+    assert "udev" in str(err_linux)
+
+    # Verify macOS Homebrew libusb dylib fallback path helper
+    monkeypatch.setattr(
+        usb_mod.os.path,
+        "exists",
+        lambda p: p == "/opt/homebrew/lib/libusb-1.0.dylib",
+    )
+    assert usb_mod._find_macos_libusb_path() == "/opt/homebrew/lib/libusb-1.0.dylib"

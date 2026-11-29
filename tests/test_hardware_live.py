@@ -170,11 +170,14 @@ def test_02_all_writable_config_setters(live_cam: LupineCamera):
     live_cam.set_focus_area("wide")
     check_prop("focus_area", "Wide")
 
-    # Picture Effect
-    live_cam.set_picture_effect("retro")
-    check_prop("picture_effect", "Retro Photo")
-    live_cam.set_picture_effect("off")
-    check_prop("picture_effect", "Off")
+    # Picture Effect (may be locked on camera if e.g. a Picture Profile is active)
+    if live_cam.get_property("picture_effect", refresh=True).writable:
+        live_cam.set_picture_effect("retro")
+        check_prop("picture_effect", "Retro Photo")
+        live_cam.set_picture_effect("off")
+        check_prop("picture_effect", "Off")
+    else:
+        print("  picture_effect       -> skipped (disabled in current camera menu state)")
 
 
 def test_03_exposure_stepping_and_dial_lock(live_cam: LupineCamera):

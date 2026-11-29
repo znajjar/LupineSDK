@@ -1,6 +1,6 @@
 # Lupine SDK
 
-**Lupine** is a cross-platform Python SDK and CLI for programmatic USB control of **Sony Alpha cameras** (built and verified live on **Sony Alpha 7 III / `ILCE-7M3 v4.01`** on both Windows and Linux/WSL2).
+**Lupine** is a cross-platform Python SDK and CLI for programmatic USB control of **Sony Alpha cameras** (built and verified live on **Sony Alpha 7 III / `ILCE-7M3 v4.01`** on Windows, Linux/WSL2, and macOS).
 
 - **Cross-platform native USB:** Automatically uses Windows' built-in **WPD/MTP** stack (`PortableDeviceApi.dll` / `wpdmtp.inf`, zero driver swap) on Windows, and direct **`libusb-1.0` (`pyusb`)** ISO 15740 USB Still Image Class (PTP) on Linux (including WSL2 via `usbipd-win`) and macOS.
 - **Full Sony SDIO protocol:** Implements Sony's 3-phase `0x9201` handshake, `0x9202` capability info, `0x9209` bulk property decoding (all 60 properties), `0x9205` direct property writes, `0x9207` control & relative dial stepping (`ISO`, `Shutter`, `Aperture`, `EV`, `Flash Comp`), and direct `0x1008`/`0x1009` object transfers (JPEG, RAW `.arw`, and dual RAW+JPEG).

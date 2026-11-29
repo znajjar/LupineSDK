@@ -8,7 +8,9 @@ PTP USB bulk/interrupt container framing.
 from __future__ import annotations
 
 import errno
+import os
 import struct
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -212,6 +214,21 @@ def decode_ptp_event_container(
     )
 
 
+_MACOS_LIBUSB_CANDIDATES = (
+    "/opt/homebrew/lib/libusb-1.0.dylib",
+    "/usr/local/lib/libusb-1.0.dylib",
+    "/opt/local/lib/libusb-1.0.dylib",
+)
+
+
+def _find_macos_libusb_path() -> str | None:
+    """Return the first existing Homebrew/MacPorts libusb-1.0 dylib path on macOS."""
+    for path in _MACOS_LIBUSB_CANDIDATES:
+        if os.path.exists(path):
+            return path
+    return None
+
+
 def _import_pyusb():
     """Lazily import pyusb and locate a working libusb-1.0 backend."""
     try:
@@ -225,6 +242,12 @@ def _import_pyusb():
         ) from exc
 
     backend = libusb1.get_backend()
+    if backend is None and sys.platform == "darwin":
+        # Non-Homebrew Pythons on Apple Silicon often omit /opt/homebrew/lib from find_library
+        dylib = _find_macos_libusb_path()
+        if dylib is not None:
+            backend = libusb1.get_backend(find_library=lambda _name: dylib)
+
     if backend is None:
         # Optional fallback if libusb-package wheel is installed
         try:
@@ -235,10 +258,11 @@ def _import_pyusb():
             backend = None
 
     if backend is None:
-        raise TransportError(
-            "No libusb-1.0 shared library found. On Debian/Ubuntu install it with: "
-            "sudo apt install libusb-1.0-0"
-        )
+        if sys.platform == "darwin":
+            hint = "On macOS install it with: brew install libusb"
+        else:
+            hint = "On Debian/Ubuntu install it with: sudo apt install libusb-1.0-0"
+        raise TransportError(f"No libusb-1.0 shared library found. {hint}")
     return usb.core, usb.util, backend
 
 
@@ -421,7 +445,12 @@ class USBPTPTransport(PTPTransport):
         msg = str(exc)
         if err_no in _DISCONNECT_ERRNOS or "No such device" in msg:
             return DisconnectedError(f"USB camera disconnected: {exc}")
-        if err_no == errno.EACCES or "Access denied" in msg:
+        if err_no in (errno.EACCES, errno.EBUSY) or "Access denied" in msg or "Resource busy" in msg:
+            if sys.platform == "darwin":
+                return TransportError(
+                    f"Unable to claim USB camera ({self.device_id}): {exc}. "
+                    "Close Photos/Image Capture or run 'killall ptpcamerad' before connecting."
+                )
             return TransportError(
                 f"Permission denied opening USB camera ({self.device_id}): {exc}. "
                 "Add a udev rule for Sony cameras: "
@@ -531,6 +560,15 @@ class USBPTPTransport(PTPTransport):
                             self._detached_kernel_driver = True
                     except (NotImplementedError, AttributeError):
                         pass
+                    except Exception as kexc:
+                        kmsg = str(kexc).lower()
+                        kerrno = getattr(kexc, "errno", None)
+                        if not (
+                            "not supported" in kmsg
+                            or "not implemented" in kmsg
+                            or kerrno in (getattr(errno, "ENOTSUP", 45), getattr(errno, "EOPNOTSUPP", 102))
+                        ):
+                            raise
                     self._usb_util.claim_interface(dev, intf.bInterfaceNumber)
 
                 ep_out, ep_in, ep_int = self._discover_endpoints(intf)

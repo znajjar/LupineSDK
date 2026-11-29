@@ -987,7 +987,7 @@ class LupineCamera:
             # Focus Priority may still be acquiring AF; keep S2 asserted briefly until
             # focus locks or an object appears so the shutter press is not dropped.
             if uses_af:
-                af_deadline = time.monotonic() + 1.5
+                af_deadline = time.monotonic() + 3.5
                 while time.monotonic() < af_deadline:
                     cur = self.get_all_properties()
                     cur_obj = cur[PROP_OBJECT_IN_MEMORY].value if PROP_OBJECT_IN_MEMORY in cur else 0
