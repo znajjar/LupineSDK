@@ -114,7 +114,15 @@ def test_capture_flushes_stale_ram_object_before_shooting(
     mock_transport._object_queue.append(stale_jpeg)
     mock_transport._sync_object_in_memory()
     assert cam.get_property("object_in_memory", refresh=True).value == 0x8001
+    # Hardware parity: undrained RAM locks compression & drive mode to RO
+    assert cam.get_property("compression_setting", refresh=True).writable is False
+    assert cam.get_property("drive_mode", refresh=True).writable is False
 
+    # Without stale flush, real Sony 0x8001 flag stays 0x8001 and capture times out
+    timed_out = cam.capture(af_wait=0.01, timeout=0.35, flush_stale=False)
+    assert len(timed_out.files) == 0
+
+    # Default flush_stale=True drains stale FIFO entries first, unlocks props, and grabs fresh shot
     out = tmp_path / "fresh.jpg"
     res = cam.capture(output_path=out, af_wait=0.01)
     assert len(res.files) == 1
@@ -122,6 +130,33 @@ def test_capture_flushes_stale_ram_object_before_shooting(
     assert res.primary.data != stale_jpeg
     assert out.read_bytes() == res.primary.data
     assert cam.get_property("object_in_memory", refresh=True).value == 0
+    assert cam.get_property("compression_setting", refresh=True).writable is True
+    assert cam.get_property("drive_mode", refresh=True).writable is True
+
+
+def test_capture_waits_through_af_busy_and_handles_focus_priority_failure(
+    cam: LupineCamera, mock_transport: MockPTPTransport, tmp_path: Path
+):
+    # AF stays Busy (7) for 3 polls before locking Focused (2) -> capture must hold S2 and succeed
+    mock_transport.af_busy_polls = 3
+    mock_transport.af_should_fail = False
+    out = tmp_path / "af_busy_ok.jpg"
+    res = cam.capture(output_path=out, af_wait=0.01)
+    assert len(res.files) == 1
+    assert out.exists()
+
+    # AF settles to Focus Failed (3) under Focus Priority -> shutter drops cleanly
+    mock_transport.af_busy_polls = 1
+    mock_transport.af_should_fail = True
+    failed = cam.capture(af_wait=0.01, timeout=0.35)
+    assert len(failed.files) == 0
+
+    # Switching to pure MF (0x0001) bypasses Focus Priority even when af_should_fail=True
+    mock_transport._props[0x500A].value = 0x0001
+    mf_out = tmp_path / "mf_ok.jpg"
+    mf_res = cam.capture(output_path=mf_out, af_wait=0.01)
+    assert len(mf_res.files) == 1
+    assert mf_out.exists()
 
 
 def test_bulb_and_remote_controls(cam: LupineCamera, mock_transport: MockPTPTransport, tmp_path: Path):

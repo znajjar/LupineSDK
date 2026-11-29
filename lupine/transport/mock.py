@@ -157,6 +157,16 @@ class MockPTPTransport(PTPTransport):
         self._bulb_start: float | None = None
         self.focus_position_counter = 0
         self.on_capture_hook: Callable[[dict[int, CameraProperty]], bytes] | None = None
+        # Real Sony A7 III firmware behavior controls for tests
+        self._ram_lock_baseline: dict[int, int] = {
+            c: self._props[c].is_enabled for c in (0x5004, 0x5013) if c in self._props
+        }
+        self.af_busy_polls: int = 0
+        self.af_should_fail: bool = False
+        self.focus_priority: bool = True
+        self._af_polls_remaining: int = 0
+        self._s2_held: bool = False
+        self._s2_saw_focus_lock: bool = False
 
     @classmethod
     def from_backup(
@@ -269,6 +279,13 @@ class MockPTPTransport(PTPTransport):
                 return PTP_RC_OK, self._ext_info_bytes, []
 
             if opcode == OC_SDIO_GET_ALL_EXT_DEVICE_PROP_INFO:
+                if 0xD213 in self._props and self._props[0xD213].value == 7:
+                    if self._af_polls_remaining > 0:
+                        self._af_polls_remaining -= 1
+                    else:
+                        self._props[0xD213].value = 3 if self.af_should_fail else 2
+                        if self._s2_held and self._props[0xD213].value in (2, 5, 6):
+                            self._s2_saw_focus_lock = True
                 return PTP_RC_OK, serialize_all_ext_device_props(self._props), []
 
             if opcode == OC_GET_OBJECT_INFO:
@@ -297,9 +314,14 @@ class MockPTPTransport(PTPTransport):
             return PTP_RC_GENERAL_ERROR, b"", []
 
     def _sync_object_in_memory(self) -> None:
+        has_obj = bool(self._object_queue)
         if PROP_OBJECT_IN_MEMORY in self._props:
-            n = len(self._object_queue)
-            self._props[PROP_OBJECT_IN_MEMORY].value = (0x8000 | n) if n > 0 else 0
+            # Real Sony A7 III reports 0x8001 whenever >=1 object sits at the FIFO head
+            self._props[PROP_OBJECT_IN_MEMORY].value = 0x8001 if has_obj else 0
+        # Real Sony A7 III locks compression & drive mode to RO while RAM has undrained objects
+        for code, base_enabled in self._ram_lock_baseline.items():
+            if code in self._props:
+                self._props[code].is_enabled = 0 if has_obj else base_enabled
 
     def _step_list(self, prop: CameraProperty, choices: list[Any], delta: int, reverse: bool = False) -> None:
         if prop.value not in choices:
@@ -358,30 +380,60 @@ class MockPTPTransport(PTPTransport):
                 if code == PROP_SHUTTER_FULL_PRESS:
                     if val == 2:
                         self._bulb_start = time.monotonic()
-                    elif val == 1:
-                        comp = self._props[PROP_COMPRESSION].value if PROP_COMPRESSION in self._props else 3
-                        jpg = self.on_capture_hook(self._props) if self.on_capture_hook else self._sample_jpeg
-                        if comp == 16:  # RAW only
-                            self._object_queue.append(self._sample_arw)
-                        elif comp in (18, 19, 20):  # RAW + JPEG
-                            self._object_queue.append(self._sample_arw)
-                            self._object_queue.append(jpg)
-                        else:
-                            self._object_queue.append(jpg)
-                        self._sync_object_in_memory()
-                        self.emit_event(
-                            CameraEvent(
-                                kind="object_added",
-                                event_code=0xC201,
-                                params=[PTP_OBJ_CAPTURED_IMAGE],
-                                source="mock",
-                            )
+                        self._s2_held = True
+                        self._s2_saw_focus_lock = (
+                            0xD213 in self._props and self._props[0xD213].value in (2, 5, 6)
                         )
+                    elif val == 1:
+                        focus_mode = self._props[0x500A].value if 0x500A in self._props else 0x0001
+                        can_fire = (
+                            (not self.focus_priority)
+                            or (focus_mode == 0x0001)
+                            or self._s2_saw_focus_lock
+                        )
+                        self._s2_held = False
+                        self._s2_saw_focus_lock = False
+                        if can_fire:
+                            comp = (
+                                self._props[PROP_COMPRESSION].value
+                                if PROP_COMPRESSION in self._props
+                                else 3
+                            )
+                            jpg = (
+                                self.on_capture_hook(self._props)
+                                if self.on_capture_hook
+                                else self._sample_jpeg
+                            )
+                            if comp == 16:  # RAW only
+                                self._object_queue.append(self._sample_arw)
+                            elif comp in (18, 19, 20):  # RAW + JPEG
+                                self._object_queue.append(self._sample_arw)
+                                self._object_queue.append(jpg)
+                            else:
+                                self._object_queue.append(jpg)
+                            self._sync_object_in_memory()
+                            self.emit_event(
+                                CameraEvent(
+                                    kind="object_added",
+                                    event_code=0xC201,
+                                    params=[PTP_OBJ_CAPTURED_IMAGE],
+                                    source="mock",
+                                )
+                            )
                     return PTP_RC_OK, []
 
                 if code == PROP_SHUTTER_HALF_PRESS:
                     if 0xD213 in self._props:
-                        self._props[0xD213].value = 2 if val == 2 else 1
+                        if val == 2:
+                            if self.af_busy_polls > 0:
+                                self._props[0xD213].value = 7  # Busy
+                                self._af_polls_remaining = self.af_busy_polls
+                            else:
+                                self._props[0xD213].value = 3 if self.af_should_fail else 2
+                                self._af_polls_remaining = 0
+                        else:
+                            self._props[0xD213].value = 1  # Not Focused
+                            self._af_polls_remaining = 0
                     return PTP_RC_OK, []
 
                 if code == PROP_FOCUS_STEP:
