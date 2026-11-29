@@ -241,7 +241,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                     timeout=args.timeout,
                 )
             if not res:
-                print("Shutter triggered (no image downloaded — check camera 'Still Img. Save Dest.' setting).")
+                save_dest = cam.get_property("pc_save_destination", refresh=True)
+                if save_dest.value == 2:
+                    print(
+                        "Shutter triggered, but camera 'Still Img. Save Dest.' is set to Camera Only "
+                        "(change it to PC+Camera or PC Only to download over USB)."
+                    )
+                else:
+                    print(
+                        "No image downloaded (autofocus may not have locked under Focus Priority — "
+                        "try '--no-af' or manual focus, or check camera 'Still Img. Save Dest.')."
+                    )
             else:
                 for f in res.files:
                     print(f"Captured {f.format} ({len(f.data):,} bytes) -> {f.path}")

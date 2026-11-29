@@ -107,6 +107,23 @@ def test_single_jpeg_and_dual_raw_jpeg_capture(cam: LupineCamera, tmp_path: Path
     assert (tmp_path / "dual.jpg").read_bytes().startswith(b"\xff\xd8")
 
 
+def test_capture_flushes_stale_ram_object_before_shooting(
+    cam: LupineCamera, mock_transport: MockPTPTransport, tmp_path: Path
+):
+    stale_jpeg = b"\xff\xd8\xff\xe0STALE_PREVIOUS_SHOT\xff\xd9"
+    mock_transport._object_queue.append(stale_jpeg)
+    mock_transport._sync_object_in_memory()
+    assert cam.get_property("object_in_memory", refresh=True).value == 0x8001
+
+    out = tmp_path / "fresh.jpg"
+    res = cam.capture(output_path=out, af_wait=0.01)
+    assert len(res.files) == 1
+    assert res.primary is not None
+    assert res.primary.data != stale_jpeg
+    assert out.read_bytes() == res.primary.data
+    assert cam.get_property("object_in_memory", refresh=True).value == 0
+
+
 def test_bulb_and_remote_controls(cam: LupineCamera, mock_transport: MockPTPTransport, tmp_path: Path):
     res = cam.capture_bulb(duration_seconds=0.05, output_path=tmp_path / "bulb.jpg")
     assert len(res.files) == 1

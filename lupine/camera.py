@@ -946,6 +946,42 @@ class LupineCamera:
 
         return files
 
+    def drain_pending_objects(
+        self,
+        output_dir: str | Path | None = None,
+        max_objects: int = 16,
+    ) -> list[CapturedFile]:
+        """Download and clear any undrained objects already queued in camera RAM (0xD215)."""
+        drained: list[CapturedFile] = []
+        for idx in range(max_objects):
+            props = self.get_all_properties()
+            obj_flag = props.get(PROP_OBJECT_IN_MEMORY)
+            if obj_flag is None or not ((obj_flag.value & 0x8000) and (obj_flag.value & 0x7FFF) > 0):
+                break
+            try:
+                data = self._download_single_object()
+            except PTPError:
+                break
+            fmt, ext = detect_image_format(data)
+            saved_path: Path | None = None
+            if output_dir is not None:
+                out = Path(output_dir)
+                out.mkdir(parents=True, exist_ok=True)
+                saved_path = out / f"pending_{idx + 1:03d}{ext}"
+                saved_path.write_bytes(data)
+            drained.append(CapturedFile(data=data, format=fmt, extension=ext, path=saved_path))
+
+            # Wait briefly for 0xD215 to update after GetObject pops the FIFO head
+            settle_deadline = time.monotonic() + 1.5
+            while time.monotonic() < settle_deadline:
+                cur = self.get_all_properties().get(PROP_OBJECT_IN_MEMORY)
+                if cur is None or cur.value == 0:
+                    break
+                if cur.value != obj_flag.value:
+                    break
+                time.sleep(0.1)
+        return drained
+
     def capture(
         self,
         output_path: str | Path | None = None,
@@ -954,6 +990,7 @@ class LupineCamera:
         timeout: float = 12.0,
         drain_all: bool = True,
         raise_on_timeout: bool = False,
+        flush_stale: bool = True,
     ) -> CaptureResult:
         """Trigger the shutter and download all captured images (JPEG, RAW, or RAW+JPEG)."""
         t0 = time.monotonic()
@@ -963,6 +1000,17 @@ class LupineCamera:
             if PROP_OBJECT_IN_MEMORY in before_props
             else 0
         )
+        # Flush any stale undrained images left in camera RAM (e.g. from a physical shutter
+        # press or interrupted transfer) so 0xD215 starts clean and FIFO order stays aligned.
+        if flush_stale and (before_obj & 0x8000) and (before_obj & 0x7FFF) > 0:
+            self.drain_pending_objects()
+            before_props = self.get_all_properties()
+            before_obj = (
+                before_props[PROP_OBJECT_IN_MEMORY].value
+                if PROP_OBJECT_IN_MEMORY in before_props
+                else 0
+            )
+
         comp_val = (
             before_props[PROP_COMPRESSION].value
             if PROP_COMPRESSION in before_props
@@ -994,7 +1042,9 @@ class LupineCamera:
                     cur_ff = cur[PROP_FOCUS_FOUND].value if PROP_FOCUS_FOUND in cur else None
                     if cur_obj != before_obj:
                         break
-                    if cur_ff is not None and cur_ff != 1:
+                    # Break once AF settles (2=Focused, 3=Failed, 5=AF-C Tracking, 6=Locked);
+                    # keep waiting while 1=Not Focused or 7=Busy.
+                    if cur_ff in (2, 3, 5, 6):
                         time.sleep(0.15)
                         break
                     time.sleep(0.08)
@@ -1023,6 +1073,7 @@ class LupineCamera:
         af_wait: float = 0.5,
         timeout: float = 20.0,
         drain_all: bool = True,
+        flush_stale: bool = True,
     ) -> CaptureResult:
         """Hold the shutter open for `duration_seconds` (camera must be in BULB), then download."""
         if duration_seconds <= 0:
@@ -1034,6 +1085,14 @@ class LupineCamera:
             if PROP_OBJECT_IN_MEMORY in before_props
             else 0
         )
+        if flush_stale and (before_obj & 0x8000) and (before_obj & 0x7FFF) > 0:
+            self.drain_pending_objects()
+            before_props = self.get_all_properties()
+            before_obj = (
+                before_props[PROP_OBJECT_IN_MEMORY].value
+                if PROP_OBJECT_IN_MEMORY in before_props
+                else 0
+            )
         comp_val = (
             before_props[PROP_COMPRESSION].value
             if PROP_COMPRESSION in before_props
