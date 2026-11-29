@@ -392,7 +392,8 @@ def test_08_automation_and_backup_restore(live_cam: LupineCamera, tmp_path: Path
     )
     print("[08 WB BRACKET]", wb["shots"])
     assert Path(wb["contact_sheet"]).exists()
-    assert wb["shots"][1]["green_tint_ratio"] < wb["shots"][0]["green_tint_ratio"]
+    assert wb["shots"][0]["exif_wb_shift"] == [0.0, 0.0]
+    assert wb["shots"][1]["exif_wb_shift"] == [0.5, 1.5]
 
     # Backup -> mutate -> diff -> restore -> diff cycle
     bak_file = tmp_path / "test_bak.json"
