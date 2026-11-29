@@ -11,15 +11,15 @@
 
 ## Documentation
 
-Full, precise documentation lives in [`docs/`](docs/README.md):
+Full, precise documentation lives in [`docs/`](https://github.com/znajjar/LupineSDK/blob/main/docs/README.md):
 
 | Guide | Topics |
 | :--- | :--- |
-| [Getting Started & Platform Setup](docs/getting-started.md) | Camera menu setup, Windows/Linux/WSL2/macOS installation, `udev` & `usbipd-win`, troubleshooting |
-| [Python API Reference](docs/api-reference.md) | `LupineCamera`, capture models, LiveView/MJPEG, `EventBus`/`EventMonitor`, automation, backup/restore, EXIF inspector, exceptions |
-| [CLI Reference](docs/cli-reference.md) | Every `lupine` subcommand, flag, default, output format, and exit code |
-| [Transports & Testing Guide](docs/transports-and-testing.md) | `PTPTransport`, `WPDPTPTransport`, `USBPTPTransport`, `MockPTPTransport`, custom backends, pytest suites |
-| [Sony SDIO / PTP Protocol Reference](docs/protocol-reference.md) | Handshake, opcodes, codecs, all 60 ILCE-7M3 properties, WB calibration, enum aliases, firmware limits |
+| [Getting Started & Platform Setup](https://github.com/znajjar/LupineSDK/blob/main/docs/getting-started.md) | Camera menu setup, Windows/Linux/WSL2/macOS installation, `udev` & `usbipd-win`, troubleshooting |
+| [Python API Reference](https://github.com/znajjar/LupineSDK/blob/main/docs/api-reference.md) | `LupineCamera`, capture models, LiveView/MJPEG, `EventBus`/`EventMonitor`, automation, backup/restore, EXIF inspector, exceptions |
+| [CLI Reference](https://github.com/znajjar/LupineSDK/blob/main/docs/cli-reference.md) | Every `lupine` subcommand, flag, default, output format, and exit code |
+| [Transports & Testing Guide](https://github.com/znajjar/LupineSDK/blob/main/docs/transports-and-testing.md) | `PTPTransport`, `WPDPTPTransport`, `USBPTPTransport`, `MockPTPTransport`, custom backends, pytest suites |
+| [Sony SDIO / PTP Protocol Reference](https://github.com/znajjar/LupineSDK/blob/main/docs/protocol-reference.md) | Handshake, opcodes, codecs, all 60 ILCE-7M3 properties, WB calibration, enum aliases, firmware limits |
 
 ---
 
@@ -45,10 +45,16 @@ On your Sony A7 III:
 
 ## Installation
 
+Install from PyPI as `lupine-sdk` (the Python module and CLI command are both `lupine`):
+
+```bash
+pip install lupine-sdk
+```
+
 ### Windows
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install lupine-sdk
 ```
 
 After installation, `lupine` is available on the venv PATH (`.\.venv\Scripts\lupine.exe`).
@@ -61,7 +67,7 @@ echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="054c", MODE="0666"' | sudo tee /etc/ude
 sudo udevadm control --reload-rules && sudo udevadm trigger
 
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install lupine-sdk
 ```
 
 > **WSL2 (`usbipd-win`) tip:** Force-bind the camera in **Administrator PowerShell** so Windows' `wpdmtp` driver does not hold a PTP session before WSL attaches it:
@@ -76,9 +82,16 @@ python3 -m venv .venv
 ```bash
 brew install libusb
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install lupine-sdk
 ```
 *(If macOS's built-in `ptpcamerad` daemon holds the camera, close Photos/Image Capture or run `killall ptpcamerad` before connecting.)*
+
+### From Source (Development)
+```bash
+git clone https://github.com/znajjar/LupineSDK.git
+cd LupineSDK
+pip install -e ".[dev]"
+```
 
 ---
 
@@ -168,7 +181,7 @@ with LupineCamera.from_mock("tests/fixtures/a7iii_sample_backup.json") as cam:
 
 ## CLI Reference
 
-See [docs/cli-reference.md](docs/cli-reference.md) for full flag descriptions, defaults, and exit codes.
+See [docs/cli-reference.md](https://github.com/znajjar/LupineSDK/blob/main/docs/cli-reference.md) for full flag descriptions, defaults, and exit codes.
 
 ```bash
 lupine detect
@@ -222,6 +235,6 @@ $env:LUPINE_LIVE_TEST="1"; .\.venv\Scripts\python.exe -m pytest tests/test_hardw
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](https://github.com/znajjar/LupineSDK/blob/main/LICENSE).
 
 *Sony and Alpha are trademarks of Sony Group Corporation. Lupine SDK is an independent project and is not affiliated with or endorsed by Sony.*

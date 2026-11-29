@@ -1,25 +1,55 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lupine"
-version = "0.1.0"
+name = "lupine-sdk"
+dynamic = ["version"]
 description = "Programmatic USB control SDK for Sony Alpha cameras (ILCE-7M3 / A7 III) over Windows WPD and Linux/macOS libusb PTP"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Zeyad Al-Najjar" },
 ]
 requires-python = ">=3.10"
+keywords = [
+    "sony",
+    "alpha",
+    "a7iii",
+    "camera",
+    "ptp",
+    "sdio",
+    "usb",
+    "wpd",
+    "libusb",
+    "sdk",
+]
 classifiers = [
-    "License :: OSI Approved :: MIT License",
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Graphics :: Capture :: Digital Camera",
+    "Typing :: Typed",
 ]
 dependencies = [
     "comtypes>=1.4.0; sys_platform == 'win32'",
     "pyusb>=1.2.1; sys_platform != 'win32'",
     "Pillow>=10.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/znajjar/LupineSDK"
+Repository = "https://github.com/znajjar/LupineSDK"
+Documentation = "https://github.com/znajjar/LupineSDK/tree/main/docs"
+Issues = "https://github.com/znajjar/LupineSDK/issues"
 
 [project.optional-dependencies]
 dev = [
@@ -29,8 +59,14 @@ dev = [
 [project.scripts]
 lupine = "lupine.cli:main"
 
+[tool.setuptools.dynamic]
+version = { attr = "lupine.__version__" }
+
 [tool.setuptools.packages.find]
 include = ["lupine*"]
+
+[tool.setuptools.package-data]
+lupine = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

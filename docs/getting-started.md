@@ -31,13 +31,15 @@ Connect the camera to the host using a data-capable USB-C or Micro-USB cable and
 
 ## Installation by Platform
 
+Lupine SDK is distributed on PyPI as `lupine-sdk` (imported as `lupine`, CLI command `lupine`).
+
 ### Windows
 
 Windows uses the native **WPD/MTP** stack (`PortableDeviceApi.dll` / `wpdmtp.inf`). **Do not** replace the driver with Zadig/WinUSB.
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install lupine-sdk
 ```
 
 Verify detection:
@@ -57,7 +59,7 @@ echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="054c", MODE="0666"' | sudo tee /etc/ude
 sudo udevadm control --reload-rules && sudo udevadm trigger
 
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install lupine-sdk
 ```
 
 Unplug and replug (or power-cycle) the camera so the `udev` rule takes effect, then verify:
@@ -71,7 +73,7 @@ Unplug and replug (or power-cycle) the camera so the `udev` rule takes effect, t
 
 ### WSL2 (via `usbipd-win`)
 
-1. Install `libusb-1.0-0` and `lupine` inside WSL2 as shown in the [Linux](#linux) instructions above.
+1. Install `libusb-1.0-0` and `lupine-sdk` inside WSL2 as shown in the [Linux](#linux) instructions above.
 2. In an **Administrator PowerShell** on Windows, list devices and **force-bind** the Sony camera so Windows' `wpdmtp` driver does not hold an open PTP session before WSL attaches it:
 
 ```powershell
@@ -95,10 +97,18 @@ Install `libusb` via Homebrew and install the package:
 ```bash
 brew install libusb
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install lupine-sdk
 ```
 
 > **`ptpcamerad` contention:** macOS automatically launches `ptpcamerad` when a PTP camera connects. Close Photos / Image Capture or run `killall ptpcamerad` before opening a session if claiming the USB interface fails.
+
+### Installing from Source (Development)
+
+```bash
+git clone https://github.com/znajjar/LupineSDK.git
+cd LupineSDK
+pip install -e ".[dev]"
+```
 
 ---
 
